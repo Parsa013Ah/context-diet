@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ContextDiet — send your coding agent the files the task needs</title>
+<meta name="description" content="ContextDiet ranks your project's files against a task, fits them into a token budget, redacts secrets, and produces a Markdown bundle for a coding agent. Runs entirely in the browser; nothing is uploaded." />
+<link rel="stylesheet" href="styles.css" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23171717'/><rect x='3' y='3' width='10' height='2' fill='%23fafaf8'/><rect x='3' y='7' width='7' height='2' fill='%23fafaf8'/><rect x='3' y='11' width='4' height='2' fill='%232f9e5f'/></svg>" />
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="./">context-diet<span class="version">v0.1.0</span></a>
+  <nav>
+    <a href="#how">How it ranks</a>
+    <a href="#limits">Limitations</a>
+    <a href="https://github.com/Parsa013Ah/context-diet">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="intro">
+    <h1>Send your coding agent the auth files.<br />Not the whole store.</h1>
+    <p class="lede">
+      Whole-repo packers concatenate everything that isn't gitignored. That is fine for a
+      small project and expensive for a large one: a one-line fix still ships the cart,
+      the reports, and the marketing templates.
+    </p>
+    <p class="lede">
+      ContextDiet takes the other end. You describe the task, set a token budget, and drop
+      in the project folder. It scores every file against the task, keeps what fits, redacts
+      anything that looks like a credential, and gives you a Markdown bundle to paste into
+      Claude Code, Codex, Cursor, or whatever you use. It runs in this tab — no account,
+      no upload, no server.
+    </p>
+    <div class="intro-actions">
+      <button class="btn btn-dark" id="demoBtn" type="button">Run the sample project</button>
+      <label class="btn" for="folderInput">Open a project folder</label>
+    </div>
+    <dl class="sample-numbers" aria-label="Sample project numbers">
+      <div><dt>Sample task</dt><dd class="mono">fix the login session timeout bug</dd></div>
+      <div><dt>Tokens saved</dt><dd><span id="statSaved">—</span></dd></div>
+      <div><dt>Files kept</dt><dd><span id="statFiles">—</span></dd></div>
+      <div><dt>Secrets redacted</dt><dd><span id="statSecrets">—</span></dd></div>
+    </dl>
+  </section>
+
+  <section class="tool" id="app" aria-label="ContextDiet tool">
+    <div class="controls">
+      <label class="field field-task">
+        <span class="field-label">Task</span>
+        <input id="taskInput" type="text" value="fix the login session timeout bug"
+               placeholder="e.g. add rate limiting to the upload endpoint" autocomplete="off" spellcheck="false" />
+      </label>
+      <div class="field">
+        <span class="field-label">Budget</span>
+        <div class="segmented" id="budgetSeg" role="group" aria-label="Token budget">
+          <button type="button" data-budget="8000">8k</button>
+          <button type="button" data-budget="32000" class="active">32k</button>
+          <button type="button" data-budget="128000">128k</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="field-label">Project</span>
+        <div class="row">
+          <label class="btn btn-small" for="folderInput">Folder…</label>
+          <label class="btn btn-small" for="filesInput">Files…</label>
+          <button class="btn btn-small" id="demoBtn2" type="button">Sample</button>
+        </div>
+      </div>
+    </div>
+    <input id="folderInput" type="file" webkitdirectory hidden />
+    <input id="filesInput" type="file" multiple hidden />
+
+    <div class="dropzone" id="dropzone">
+      <p><strong>Drop a project folder here</strong></p>
+      <p class="muted">node_modules, lockfiles, build output, binaries and .env files are skipped.
+      Files are read locally and never leave this tab. Files over 512&nbsp;KB are skipped.</p>
+    </div>
+
+    <div class="workspace hidden" id="workspace">
+      <div class="col">
+        <div class="budget-line">
+          <span class="field-label">Budget</span>
+          <span class="mono" id="gaugeLabel">0 / 32k</span>
+        </div>
+        <div class="gauge"><div id="gaugeFill"></div></div>
+        <p class="muted note" id="gaugeNote"></p>
+
+        <div class="file-head">
+          <h2>Files, ranked</h2>
+          <span class="muted mono" id="fileCount"></span>
+        </div>
+        <ul class="files" id="fileList"></ul>
+        <p class="muted note">Uncheck a file to leave it out; check one to force it in.
+        Forcing files in can push the bundle over budget — the gauge will say so.</p>
+      </div>
+
+      <div class="col">
+        <div class="bundle-head">
+          <h2>Bundle</h2>
+          <div class="row">
+            <button class="btn btn-small btn-dark" id="copyBtn" type="button">Copy</button>
+            <button class="btn btn-small" id="downloadBtn" type="button">Download .md</button>
+          </div>
+        </div>
+        <pre class="bundle" id="bundlePreview"></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="notes" id="how">
+    <h2>How the ranking works</h2>
+    <ol>
+      <li><strong>Skip the junk.</strong> Dependency folders, lockfiles, build output,
+        binaries, minified files and secret files (.env, *.pem, id_rsa, …) never enter the pool.</li>
+      <li><strong>Redact before scoring.</strong> API keys, GitHub/Slack/AWS tokens, JWTs,
+        bearer tokens, private keys and <code>api_key = …</code> assignments are replaced
+        with <code>[REDACTED]</code> markers, and counted.</li>
+      <li><strong>Score against the task.</strong> Keywords from your task description match
+        against file paths first (worth the most), then content frequency. Manifests and
+        entry points get a small boost; test files a small penalty.</li>
+      <li><strong>Fill the budget greedily.</strong> Highest score first, until the next file
+        would not fit. Files with no task match are left out entirely — leftover budget
+        stays empty on purpose.</li>
+    </ol>
+    <p class="muted">The whole engine is one dependency-free file,
+      <a href="https://github.com/Parsa013Ah/context-diet/blob/main/src/core.js"><code>src/core.js</code></a>,
+      shared by this page and the test suite.</p>
+  </section>
+
+  <section class="notes" id="limits">
+    <h2>Limitations, honestly</h2>
+    <ul>
+      <li>Ranking is keyword matching, not understanding. If the task says "timeout" and the
+        code calls it "expiry", the file scores lower than it should. The checkboxes exist
+        because the ranking will sometimes be wrong.</li>
+      <li>Token counts are estimates (~4 characters per token), not a real tokenizer.
+        Treat the budget as approximate and leave headroom.</li>
+      <li>Secret redaction is pattern-based. It catches common credential shapes; it is not
+        a guarantee. Skim the bundle before pasting it anywhere.</li>
+      <li>There is no CLI yet — browser only. That is on the roadmap, along with an
+        import-graph boost so files imported by top-ranked files rank higher.</li>
+      <li>For a small repo, packing everything is simpler and probably better. This tool
+        earns its keep when the repo is much bigger than the task.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <span>ContextDiet — MIT licensed, zero dependencies.</span>
+    <a href="https://github.com/Parsa013Ah/context-diet">github.com/Parsa013Ah/context-diet</a>
+  </footer>
+</main>
+
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
