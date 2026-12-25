@@ -3,7 +3,8 @@
 **Send your coding agent the files the task needs, not the whole repo.**
 
 Live demo: https://context-diet.parsaah13.workers.dev — runs entirely in your
-browser. No account, no upload, no server.
+browser. No account, no upload, no server. There is also a CLI (below) that
+runs the same engine on a local directory.
 
 Whole-repo packers (Repomix, Gitingest, and friends) concatenate everything
 that isn't gitignored. For a small project that's fine. For a large one, a
@@ -46,6 +47,42 @@ own project before you copy anything.
 - **Outputs plain Markdown:** task line, file tree, then each file in a fenced
   block with its language tag. Copy to clipboard or download as `.md`.
 
+## CLI
+
+Same engine, no browser. Node ≥ 18, zero dependencies. It is not on npm
+yet, so run it from a clone (`npm link` inside one puts a `context-diet`
+command on your PATH):
+
+```bash
+git clone https://github.com/Parsa013Ah/context-diet.git
+cd context-diet
+node bin/context-diet.js ~/code/shop --task "fix the login session timeout bug" --budget 8k
+```
+
+The bundle goes to stdout and a one-line summary to stderr, so it pipes:
+`context-diet . -t "payment retry logic" | pbcopy`. Options:
+
+- `--task/-t` — what you are working on; files are ranked against it
+- `--budget/-b` — `8000`, `8k`, `32k`, `128k`, `1m` (default `32k`)
+- `--out/-o file` — write the bundle to a file instead of stdout
+- `--json` — machine-readable summary (per-file scores included) on stdout
+- `--include glob` / `--exclude glob` — filter the pool, repeatable;
+  `--include` never overrides the secret/junk exclusions
+- `--max-file-size` — skip larger files (`512kb` default, `2mb`, byte count)
+- `--no-gitignore` — ignore `.gitignore` rules (applied by default, including
+  nested ones; negation, directory patterns, and `**` globs work, but
+  `.git/info/exclude` and global gitignore are not read)
+
+Real run, on this repo itself (task: "add a CLI that reads a directory and
+respects gitignore", budget `8k`): 7 of 13 files kept, ~7.4k of ~17.9k
+tokens (59% saved). It kept the CLI, its tests, and the README — and left out the
+web UI. It also missed `src/core.js` on a different task ("secret
+redaction"), because the code says "redact", not "redaction". That is the
+keyword-ranking limitation below, happening to its own author.
+
+Exit codes: `0` success, `1` runtime problem (missing path, nothing fit the
+budget), `2` bad arguments. `--help` has the full reference.
+
 ## Limitations
 
 Read these before trusting it:
@@ -57,8 +94,9 @@ Read these before trusting it:
   tokenizer. Treat the budget as approximate and leave headroom.
 - **Redaction is pattern-based.** It catches common credential shapes; it is
   not a guarantee. Skim the bundle before pasting it anywhere.
-- **Browser only, for now.** No CLI yet (see roadmap). Files over 512 KB are
-  skipped.
+- **Files over 512 KB are skipped** in the browser; the CLI default is the
+  same and can be raised with `--max-file-size`. A single huge file that
+  matters will not be outlined or truncated — it is simply absent.
 - **Small repo? Pack it all.** If everything fits comfortably, a whole-repo
   packer is simpler and probably better. This tool earns its keep when the
   repo is much bigger than the task.
@@ -72,7 +110,7 @@ tests:
 git clone https://github.com/Parsa013Ah/context-diet.git
 cd context-diet
 npm start        # http://localhost:4173
-npm test         # 7 tests over the ranking/redaction engine
+npm test         # 14 tests: ranking/redaction engine + CLI end to end
 ```
 
 Or serve the folder with any static host. `index.html`, `styles.css`, and
@@ -91,7 +129,8 @@ shared by the browser UI ([`src/app.js`](src/app.js)) and the Node test suite:
 
 ## Roadmap
 
-- [ ] CLI (`npx context-diet --task "..." --budget 32k`) sharing the same core
+- [x] CLI (`context-diet --task "..." --budget 32k`) sharing the same core
+- [ ] Publish the CLI to npm so `npx context-diet` works without a clone
 - [ ] Import-graph boost: files imported by top-ranked files rank higher
 - [ ] Outline mode: signatures only for large files that don't fit
 - [ ] Optional real tokenizers (cl100k / o200k) instead of the estimate

@@ -11,7 +11,7 @@
 <body>
 
 <header class="topbar">
-  <a class="brand" href="./">context-diet<span class="version">v0.1.0</span></a>
+  <a class="brand" href="./">context-diet<span class="version">v0.2.0</span></a>
   <nav>
     <a href="#how">How it ranks</a>
     <a href="#limits">Limitations</a>
@@ -127,7 +127,15 @@
     </ol>
     <p class="muted">The whole engine is one dependency-free file,
       <a href="https://github.com/Parsa013Ah/context-diet/blob/main/src/core.js"><code>src/core.js</code></a>,
-      shared by this page and the test suite.</p>
+      shared by this page, the test suite, and the CLI.</p>
+    <p>Prefer a terminal? The CLI runs the same engine on a local directory,
+      respects <code>.gitignore</code>, and prints the bundle to stdout:</p>
+    <pre class="bundle">git clone https://github.com/Parsa013Ah/context-diet.git
+cd context-diet
+node bin/context-diet.js ~/code/shop --task "fix the login session timeout" --budget 8k</pre>
+    <p class="muted">Not on npm yet, so it runs from a clone for now.
+      <code>--json</code>, <code>--out</code>, and include/exclude globs are
+      documented in the <a href="https://github.com/Parsa013Ah/context-diet#cli">README</a>.</p>
   </section>
 
   <section class="notes" id="limits">
@@ -140,8 +148,9 @@
         Treat the budget as approximate and leave headroom.</li>
       <li>Secret redaction is pattern-based. It catches common credential shapes; it is not
         a guarantee. Skim the bundle before pasting it anywhere.</li>
-      <li>There is no CLI yet — browser only. That is on the roadmap, along with an
-        import-graph boost so files imported by top-ranked files rank higher.</li>
+      <li>Files over 512&nbsp;KB are skipped here. The CLI (below) can raise that
+        limit, but a single huge file is never outlined or truncated — it is
+        simply absent from the bundle.</li>
       <li>For a small repo, packing everything is simpler and probably better. This tool
         earns its keep when the repo is much bigger than the task.</li>
     </ul>
